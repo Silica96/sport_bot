@@ -1,27 +1,16 @@
-import requests
-from datetime import datetime
+from sports_data import NAVER, load, naver_rows, required_text, today
 from team_utils import translate_team_name
 
 
 def fetch_kfootball_team_stats():
-    year = datetime.now().year
-    url = f"https://api-gw.sports.naver.com/statistics/categories/kleague/seasons/{year}/teams"
-    response = requests.get(url)
-    data = response.json()
+    year = today().year
 
-    result_string = ""
-    for team in data["result"]["seasonTeamStats"]:
-        name = translate_team_name(team["teamName"])
-        points = team["points"]
-        wins = team["wins"]
-        draws = team["draws"]
-        losses = team["losses"]
-        result_string += f"{name} (승점: {points}, {wins}승, {draws}무, {losses}패)\n"
+    def rankings():
+        teams = naver_rows(f"{NAVER}/statistics/categories/kleague/seasons/{year}/teams", "seasonTeamStats")
+        return "\n".join(
+            f"{translate_team_name(required_text(team['teamName']))} "
+            f"(승점: {team['points']}, {team['wins']}승, {team['draws']}무, {team['losses']}패)"
+            for team in teams
+        ) or f"{year}년 K리그 순위 데이터가 아직 없습니다."
 
-    return result_string
-
-
-# 함수 호출 및 출력 결과 확인
-kfootball_stats = fetch_kfootball_team_stats()
-print(kfootball_stats)
-
+    return load("kleague rank", year, (("Naver", rankings),), stale_seconds=172800)

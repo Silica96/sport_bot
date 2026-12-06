@@ -1,8 +1,10 @@
 FROM python:3.10-alpine
-RUN mkdir /data
-COPY requirements.txt /data
-COPY python/* /data
+ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 WORKDIR /data
-RUN pip install -r requirements.txt
-
-CMD [ "python3", "telegram_bot.py" ]
+RUN apk add --no-cache tzdata && adduser -D bot
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+COPY python/*.py ./
+USER bot
+HEALTHCHECK --interval=5s --timeout=3s --start-period=20s --retries=3 CMD test -f /tmp/sport-bot-ready
+CMD ["python3", "telegram_bot.py"]
