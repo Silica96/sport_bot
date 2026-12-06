@@ -39,10 +39,10 @@ class ScoreSourcesTest(unittest.TestCase):
             sports_data.naver_games(DAY, category="kbo")
 
     @patch("football_score.today", return_value=DAY)
-    @patch("football_score.fetch")
-    @patch("sports_data.fetch", side_effect=requests.Timeout)
-    def test_football_uses_existing_scoreboard_when_schedule_times_out(self, _, legacy, __):
-        legacy.return_value.json.return_value = {"scoreboardList": [dict(GAME, gameStatus="종료")]}
+    @patch("football_score.requests.post", side_effect=requests.Timeout)
+    @patch("sports_data.fetch")
+    def test_football_falls_back_if_league_times_out(self, naver, _, __):
+        naver.return_value.json.return_value = {"code": 200, "result": {"games": [GAME]}}
         self.assertIn("0 : 2 울산", football_score.get_football())
 
     @patch("baseball_score.today", return_value=DAY)
