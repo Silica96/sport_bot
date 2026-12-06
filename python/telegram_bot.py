@@ -7,78 +7,86 @@ Basic example for a bot that uses inline keyboards. For an in-depth explanation,
  https://github.com/python-telegram-bot/python-telegram-bot/wiki/InlineKeyboard-Example.
 """
 
-import logging, os
+import asyncio
+import logging
+import os
+from pathlib import Path
 
-from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
-from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes
+from telegram import Update
+from telegram.ext import Application, CommandHandler, ContextTypes
 import baseball_score
 import football_score
 import volleyball_score
 from kbo_rank import fetch_kbo_team_stats_single_line
 from kleague import fetch_kfootball_team_stats
 
-TOKEN = os.environ["TOKEN"]
-
 # Enable logging
 logging.basicConfig(
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s", level=logging.INFO
 )
-logger = logging.getLogger(__name__)
+logging.getLogger("httpx").setLevel(logging.WARNING)
+
+
+async def reply(update, text):
+    # Stay below Telegram's limit, including UTF-16 surrogate pairs for emoji.
+    while len(text) > 2000:
+        split = text.rfind("\n", 0, 2001)
+        split = split if split > 0 else 2000
+        await update.effective_message.reply_text(text[:split])
+        text = text[split:].lstrip("\n")
+    if text:
+        await update.effective_message.reply_text(text)
 
 
 async def baseball(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    msg = baseball_score.get_baseball()
-    await update.message.reply_text(msg)
+    msg = await asyncio.to_thread(baseball_score.get_baseball)
+    await reply(update, msg)
 
 
 async def football(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    msg = football_score.get_football()
-    await update.message.reply_text(msg)
+    msg = await asyncio.to_thread(football_score.get_football)
+    await reply(update, msg)
 
 
 async def all_score(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    msg = all()
-    await update.message.reply_text(msg)
+    scores = await asyncio.gather(
+        asyncio.to_thread(baseball_score.get_baseball),
+        asyncio.to_thread(football_score.get_football),
+        asyncio.to_thread(volleyball_score.get_volleyball),
+    )
+    for title, score in zip(("야구", "축구", "배구"), scores):
+        await reply(update, f"{title}\n{score}")
 
 
 async def volleyball(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    msg = volleyball_score.get_volleyball()
-    await update.message.reply_text(msg)
+    msg = await asyncio.to_thread(volleyball_score.get_volleyball)
+    await reply(update, msg)
 
 
 async def kbo_rank(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    msg = fetch_kbo_team_stats_single_line()
-    await update.message.reply_text(msg)
+    msg = await asyncio.to_thread(fetch_kbo_team_stats_single_line)
+    await reply(update, msg)
 
 
 async def kleague_rank(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    msg = fetch_kfootball_team_stats()
-    await update.message.reply_text(msg)
+    msg = await asyncio.to_thread(fetch_kfootball_team_stats)
+    await reply(update, msg)
 
 
 async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """Displays info on how to use the bot."""
-    await update.message.reply_text("/baseball /football /volleyball /kbo /kleague")
+    await update.message.reply_text("/all /baseball /football /volleyball /kbo /kleague")
 
 
-def all():
-    msg = (
-        "야구: \n"
-        + baseball_score.get_baseball()
-        + "\n\n\n"
-        + "축구 \n"
-        + football_score.get_football()
-        + "\n\n\n"
-        + "배구 \n"
-        + volleyball_score.get_volleyball()
-    )
-    return msg
+async def mark_ready(application: Application) -> None:
+    Path("/tmp/sport-bot-ready").touch()
 
 
 def main() -> None:
     """Run the bot."""
     # Create the Application and pass it your bot's token.
-    application = Application.builder().token(TOKEN).build()
+    Path("/tmp/sport-bot-ready").unlink(missing_ok=True)
+    application = Application.builder().token(os.environ["TOKEN"]).post_init(mark_ready).build()
 
     application.add_handler(CommandHandler(("all"), all_score))
     application.add_handler(CommandHandler("baseball", baseball))

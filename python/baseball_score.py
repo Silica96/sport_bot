@@ -1,41 +1,39 @@
 from bs4 import BeautifulSoup
+
+from sports_data import NO_GAMES, fetch, naver_games, required_text, score_sources, today
 from team_utils import translate_team_name
-import requests
+
+
+def kbo_scoreboard(day):
+    response = fetch("https://www.koreabaseball.com/Schedule/ScoreBoard.aspx")
+    soup = BeautifulSoup(response.content, "html.parser")
+    board = soup.select_one("#cphContents_cphContents_cphContents_udpRecord")
+    if board is None:
+        raise ValueError("KBO scoreboard container is missing")
+    board_date = board.select_one(".date-txt")
+    if board_date is None or board_date.get_text(strip=True).split("(")[0] != day.strftime("%Y.%m.%d"):
+        raise ValueError("KBO scoreboard date does not match")
+    left = board.select("p.leftTeam")
+    right = board.select("p.rightTeam")
+    flags = board.select("strong.flag")
+    if not len(left) == len(right) == len(flags):
+        raise ValueError("incomplete KBO scoreboard")
+    if not flags and board.select_one("[id$=_pNoGmae]"):
+        return NO_GAMES
+    if not flags:
+        raise ValueError("KBO scoreboard has no verifiable games")
+
+    def team(side):
+        return translate_team_name(required_text(side.select_one("strong.teamT").get_text()))
+
+    def score(side):
+        return side.select_one("em.score").get_text(strip=True) or "-"
+
+    return "\n".join(f"{flag.get_text(strip=True)}    {team(a)} {score(a)} : {score(b)} {team(b)}"
+                     for flag, a, b in zip(flags, left, right))
+
 
 def get_baseball():
-    URL = "https://www.koreabaseball.com/Schedule/ScoreBoard.aspx"
-    page = requests.get(URL)
-
-    soup = BeautifulSoup(page.content, "html.parser")
-
-    r_score = []
-    l_score = []
-    l_team = []
-    r_team = []
-    flag = []
-
-    left_team_all = soup.find(id="cphContents_cphContents_cphContents_udpRecord").find_all("p", class_="leftTeam")
-    right_team_all = soup.find(id="cphContents_cphContents_cphContents_udpRecord").find_all("p", class_="rightTeam")
-    flag_all = soup.find_all("strong",class_="flag")
-
-    for l in left_team_all:
-        l_score.append(l.find("em", class_="score").text)
-        l_team.append(l.find("strong", class_="teamT").text)
-    
-    for f in flag_all:
-        flag.append(f.text)
-
-    for r in right_team_all:
-        r_score.append(r.find("em", class_="score").text)
-        r_team.append(r.find("strong", class_="teamT").text)
-
-    l = []
-    total = 0
-    while total < len(flag):
-        l.append(flag[total] + "    " + translate_team_name(l_team[total]) + " " + str(l_score[total])+" : "+ str(r_score[total])  + " " + translate_team_name(r_team[total]) )
-        total += 1
-    if len(l) == 0:
-        msg = "오늘 경기가 없습니다"
-    else:
-        msg = "\n".join(l)
-    return msg
+    day = today()
+    return score_sources("baseball", day, ("KBO", lambda: kbo_scoreboard(day)),
+                         ("Naver", lambda: naver_games(day, category="kbo")))

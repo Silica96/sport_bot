@@ -1,0 +1,6 @@
+services:
+  bot:
+    image: ${SPORT_BOT_IMAGE:?Set SPORT_BOT_IMAGE to the release image reference}
+    env_file: bot.env
+    restart: unless-stopped
+    init: true
